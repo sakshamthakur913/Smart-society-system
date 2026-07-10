@@ -1,0 +1,254 @@
+// Smart Society Management System - Database Schema
+// MySQL-compatible schema (using SQLite for dev environment via Prisma)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("RESIDENT") // ADMIN | RESIDENT | GUARD
+  phone        String?
+  avatar       String?
+  active       Boolean  @default(true)
+  lastLogin    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  resident           Resident?
+  staff              Staff?
+  notifications      Notification[]
+  paymentsMade       Payment[]
+  complaintsRaised   Complaint[]         @relation("ComplaintRaisedBy")
+  complaintsAssigned Complaint[]         @relation("ComplaintAssignedTo")
+  noticesCreated     Notice[]
+  visitorsApproved   Visitor[]
+}
+
+model Flat {
+  id               String   @id @default(cuid())
+  flatNumber       String   @unique
+  tower            String
+  floor            Int
+  flatType         String   @default("2BHK") // 1BHK, 2BHK, 3BHK, 4BHK
+  area             Float    @default(0) // sq ft
+  maintenanceCharge Float   @default(0)
+  occupancyStatus  String   @default("VACANT") // OCCUPIED | VACANT
+  ownerName        String?
+
+  resident         Resident?
+  maintenanceBills MaintenanceBill[]
+  visitors         Visitor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Resident {
+  id             String   @id @default(cuid())
+  residentId     String   @unique // human-readable RES-001
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id])
+
+  flatId         String?  @unique
+  flat           Flat?    @relation(fields: [flatId], references: [id])
+
+  name           String
+  email          String   @unique
+  phone          String
+  dateOfBirth    DateTime?
+  gender         String?
+  vehicleNumber  String?
+  familyMembers  String   @default("[]") // JSON array
+  emergencyContact String?
+  occupancyStatus String  @default("OCCUPIED")
+  profileImage   String?
+
+  complaints     Complaint[]
+  payments       Payment[]
+  visitors       Visitor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Visitor {
+  id                String   @id @default(cuid())
+  visitorName       String
+  mobileNumber      String
+  purposeOfVisit    String
+  flatId            String
+  flat              Flat     @relation(fields: [flatId], references: [id])
+  residentId        String
+  resident          Resident @relation(fields: [residentId], references: [id])
+  approvedById      String?
+  approvedBy        User?    @relation(fields: [approvedById], references: [id])
+
+  expectedArrivalTime DateTime
+  vehicleNumber     String?
+  numberOfVisitors  Int      @default(1)
+
+  qrCode            String   @unique
+  otpCode           String
+
+  status            String   @default("PRE_APPROVED") // PRE_APPROVED | CHECKED_IN | CHECKED_OUT | REJECTED | EXPIRED
+  entryTime         DateTime?
+  exitTime          DateTime?
+  remarks           String?
+
+  visitorLogs       VisitorLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model VisitorLog {
+  id           String   @id @default(cuid())
+  visitorId    String
+  visitor      Visitor  @relation(fields: [visitorId], references: [id])
+  action       String // ENTRY | EXIT | VERIFICATION_ATTEMPT | REJECTED
+  verifiedById String?
+  remarks      String?
+  timestamp    DateTime @default(now())
+}
+
+model Complaint {
+  id           String   @id @default(cuid())
+  complaintId  String   @unique // CMP-001
+  raisedById   String
+  raisedBy     User     @relation("ComplaintRaisedBy", fields: [raisedById], references: [id])
+
+  residentId   String?
+  resident     Resident? @relation(fields: [residentId], references: [id])
+
+  category     String // ELECTRICAL | PLUMBING | WATER_SUPPLY | CLEANING | SECURITY | LIFT | PARKING | OTHER
+  title        String
+  description  String
+  imageUrl     String?
+
+  status       String   @default("PENDING") // PENDING | IN_PROGRESS | RESOLVED | REJECTED
+
+  assignedToId String?
+  assignedTo   User?    @relation("ComplaintAssignedTo", fields: [assignedToId], references: [id])
+
+  remarks      String?
+  resolvedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Notice {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  category    String   @default("GENERAL") // GENERAL | IMPORTANT | EMERGENCY | EVENT
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+
+  active      Boolean  @default(true)
+  pinned      Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MaintenanceBill {
+  id           String   @id @default(cuid())
+  billNumber   String   @unique // BIL-2024-001
+  flatId       String
+  flat         Flat     @relation(fields: [flatId], references: [id])
+
+  month        Int // 1-12
+  year         Int
+
+  baseAmount   Float
+  penalty      Float   @default(0)
+  totalAmount  Float
+
+  dueDate      DateTime
+  status       String  @default("PENDING") // PENDING | PAID | OVERDUE
+
+  payments     Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([flatId, month, year])
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  paymentId     String   @unique // PAY-001
+  billId        String?
+  bill          MaintenanceBill? @relation(fields: [billId], references: [id])
+
+  residentId    String
+  resident      Resident @relation(fields: [residentId], references: [id])
+
+  amount        Float
+  paymentMethod String   @default("UPI") // UPI | CARD | NET_BANKING | CASH
+  transactionRef String?
+  status        String   @default("COMPLETED") // PENDING | COMPLETED | FAILED
+
+  paidById      String
+  paidBy        User     @relation(fields: [paidById], references: [id])
+
+  receiptNumber String   @unique
+
+  createdAt DateTime @default(now())
+}
+
+model Staff {
+  id         String   @id @default(cuid())
+  staffId    String   @unique // STF-001
+  userId     String?  @unique
+  user       User?    @relation(fields: [userId], references: [id])
+
+  name       String
+  email      String   @unique
+  phone      String
+  department String   @default("SECURITY") // SECURITY | HOUSEKEEPING | ELECTRICAL | PLUMBING | GARDENING | MAINTENANCE
+  position   String
+  salary     Float    @default(0)
+  joinDate   DateTime @default(now())
+  active     Boolean  @default(true)
+
+  attendanceRecords StaffAttendance[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model StaffAttendance {
+  id        String   @id @default(cuid())
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id])
+  date      DateTime
+  status    String   @default("PRESENT") // PRESENT | ABSENT | LEAVE | HALF_DAY
+  checkIn   DateTime?
+  checkOut  DateTime?
+
+  @@unique([staffId, date])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  type      String   @default("INFO") // INFO | SUCCESS | WARNING | ERROR
+  read      Boolean  @default(false)
+  link      String?
+
+  createdAt DateTime @default(now())
+}
